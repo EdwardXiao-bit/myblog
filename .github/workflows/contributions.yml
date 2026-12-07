@@ -32,9 +32,11 @@ jobs:
           GH_LOGIN: ${{ vars.GH_LOGIN || 'EdwardXiao-bit' }}
 
       - name: 有变化就提交
+        id: commit
         run: |
           if git diff --quiet -- src/data/contributions.json; then
             echo "贡献数据没有变化，跳过提交。"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -42,3 +44,32 @@ jobs:
           git add src/data/contributions.json
           git commit -m "chore(contributions): 更新 GitHub 贡献数据"
           git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # 静态页是构建期渲染的：新数据只提交到仓库，线上要等下一次部署才会变。
+      # 这里把这份数据直接推给站点（POST /api/contributions），让它写进构建输入
+      # 并重建一次（十几秒）。没配 REBUILD_TOKEN 就跳过，行为跟以前一样。
+      - name: 通知线上重建
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://edwardxiao.space' }}
+          REBUILD_TOKEN: ${{ secrets.REBUILD_TOKEN }}
+        run: |
+          if [ -z "$REBUILD_TOKEN" ]; then
+            echo "没有配置 REBUILD_TOKEN，跳过：静态页会在下次部署时更新。"
+            exit 0
+          fi
+          code=$(curl -sS -m 20 -o /tmp/rebuild.json -w '%{http_code}' \
+            -X POST "$SITE_URL/api/contributions" \
+            -H "x-rebuild-token: $REBUILD_TOKEN" \
+            -H "content-type: application/json" \
+            --data-binary @src/data/contributions.json) || code=000
+          echo "HTTP $code"
+          cat /tmp/rebuild.json 2>/dev/null || true
+          echo
+          case "$code" in
+            200|202) ;;
+            # 000 / 5xx：站点正好在重建重启，数据已经提交成功，下次运行再补
+            000|502|503|504) echo "站点暂时不可达，下次运行再补。" ;;
+            *) echo "站点拒绝了重建请求，检查 REBUILD_TOKEN 是否和服务器 .env 一致。" >&2; exit 1 ;;
+          esac

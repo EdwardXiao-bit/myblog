@@ -17,6 +17,7 @@
     "backup": "node scripts/backup.mjs",
     "restore:drill": "node scripts/restore-drill.mjs",
     "check:links": "node scripts/check-links.mjs",
+    "test:contributions": "node scripts/test-contributions.mjs",
     "test:guestbook": "node scripts/test-guestbook.mjs",
     "test:migration": "node scripts/test-migration.mjs"
   },

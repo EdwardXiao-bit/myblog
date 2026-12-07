@@ -186,6 +186,8 @@ captions:          # 可选，和 photos 按顺序对应
 
 因为镜像里的 `dist` 是 `docker build` 时生成的，那时还没有 `./data` 卷，后台存的覆盖行不在里面，所以 `deploy.sh` 在容器启动健康后会再跑一次 `docker compose exec -T app node scripts/rebuild.mjs` 并用新代码重启，页面才和线上数据一致。`serve.mjs` 在没有交接文件时会在 `data/dist-current.txt` 指向的目录和 `dist` 之间按构建时间取新者，所以本地 `npm run build` 之后直接 `npm run serve` 也能看到最新产物。
 
+贡献图的数据由 GitHub Actions 每天更新一次（`.github/workflows/contributions.yml` → `src/data/contributions.json`）。光提交到仓库，线上静态页不会变，所以那条工作流推送成功后会再带 `X-Rebuild-Token` 调一次 `POST /api/contributions`：站点先把新数据写进构建输入（`src/data/contributions.json` 与 `public/contributions.json`），再触发上面这次重建，静态页当天就能更新。令牌两处各配一次、值要一致：服务器 `.env` 的 `REBUILD_TOKEN`（至少 16 位）和仓库 Secrets 里同名的 `REBUILD_TOKEN`；不配就跳过通知，退化成「下次部署时更新」。数据没变化时重复调用是空操作，不会连着构建。容器里手动补一次：`docker compose exec -T app node scripts/sync-contributions.mjs`。重建脚本自己也会先同步一次（`scripts/rebuild.mjs`），所以任何一次重建用的都是 main 上的最新数据。
+
 ## 留言板与日记
 
 留言板在 `/guestbook`，管理页在 `/admin`。两者都需要服务端，所以构建时不会被预渲染；
@@ -371,6 +373,7 @@ npm run test:migration
 | `SITE_URL` | **构建时** | 真实域名。影响 canonical、分享卡片、RSS、sitemap |
 | `SITE_DOMAIN` | 运行时 | Caddy 对外提供的域名；留空则用 `http://IP` |
 | `ACME_EMAIL` | 运行时 | 申请 HTTPS 证书的联系邮箱（可选） |
+| `REBUILD_TOKEN` | 运行时 | 重建入口令牌。GitHub Actions 把新贡献数据推到 `/api/contributions` 时校验它；至少 16 位。不配则入口返回 503（等于关闭） |
 
 > `SITE_URL` 是构建时变量——它会写进 sitemap 和 RSS 的绝对地址里，改了必须重新构建。
 > 其余变量都是运行时读取的，改完重启进程即可（这也意味着密码不会被烤进构建产物）。
