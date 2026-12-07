@@ -41,7 +41,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/data/contributions.json
+          git add src/data/contributions.json public/contributions.json
           git commit -m "chore(contributions): 更新 GitHub 贡献数据"
           git push
           echo "changed=true" >> "$GITHUB_OUTPUT"
