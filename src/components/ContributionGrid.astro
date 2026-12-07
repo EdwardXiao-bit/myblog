@@ -323,6 +323,86 @@ weeks.forEach((week, index) => {
 
     // 数据每天由 Actions 提交：页面打开时并行取几个源，用生成时间最新的那份。
     if (!reduce) {
+      type Day = { date: string; count: number; level: number };
+      type Latest = { weeks: Day[][]; total?: number; from?: string; to?: string; generatedAt: string };
+
+      const monthsEl = root.querySelector<HTMLElement>('.contrib-months');
+      const gridEl = root.querySelector<HTMLElement>('.contrib-grid');
+      const sourceEl = root.querySelector<HTMLElement>('.contrib-source');
+
+      const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const enDate = (iso: string) => {
+        const [y, m, d] = iso.split('-');
+        return `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`;
+      };
+
+      // 远端数据比构建时新时，整张图按新数据重画：月份、格子、说明行、无障碍描述。
+      // 只回填已有格子的颜色是不够的——新数据的日期窗口往往已经越过构建时的窗口，
+      // 窗口之外的日子在旧 DOM 里根本没有格子，也就永远显示不出来。
+      const render = (next: Latest) => {
+        if (!monthsEl || !gridEl) return;
+
+        const months: { month: number; week: number }[] = [];
+        let lastLabelWeek = -99;
+        next.weeks.forEach((week, index) => {
+          const month = Number(week[0].date.slice(5, 7));
+          const prev = index > 0 ? Number(next.weeks[index - 1][0].date.slice(5, 7)) : null;
+          if (prev !== month && index - lastLabelWeek >= 4) {
+            months.push({ month, week: index });
+            lastLabelWeek = index;
+          }
+        });
+
+        monthsEl.style.gridTemplateColumns = `repeat(${next.weeks.length}, var(--cell))`;
+        monthsEl.replaceChildren(
+          ...months
+            .filter((m) => m.week + 3 <= next.weeks.length)
+            .map((m) => {
+              const span = document.createElement('span');
+              span.className = 'contrib-month';
+              span.style.gridColumn = `${m.week + 1} / span 3`;
+              span.textContent = `${m.month} 月`;
+              return span;
+            }),
+        );
+
+        const fragment = document.createDocumentFragment();
+        next.weeks.forEach((week) => {
+          week.forEach((day) => {
+            const cell = document.createElement('span');
+            cell.className = `contrib-cell is-${day.level}`;
+            cell.style.gridRow = String(new Date(day.date + 'T00:00:00Z').getUTCDay() + 1);
+            cell.dataset.date = day.date;
+            cell.dataset.count = String(day.count);
+            fragment.append(cell);
+          });
+        });
+        gridEl.replaceChildren(fragment);
+
+        const flat = next.weeks.flat();
+        const from = next.from ?? flat[0]?.date ?? '';
+        const to = next.to ?? flat[flat.length - 1]?.date ?? '';
+        const active = flat.filter((day) => day.count > 0).length;
+        const total = next.total ?? active;
+
+        gridEl.setAttribute('aria-label', `${from} 至 ${to}，${active} 天有提交，共 ${total} 次`);
+
+        if (sourceEl && from && to) {
+          const link = document.createElement('a');
+          link.href = 'https://github.com/EdwardXiao-bit';
+          link.target = '_blank';
+          link.rel = 'noreferrer noopener';
+          link.textContent = 'GitHub';
+          sourceEl.replaceChildren(
+            document.createTextNode(`${total} contributions, ${enDate(from)} – ${enDate(to)}. Source: `),
+            link,
+            document.createTextNode('.'),
+          );
+        }
+
+        root.dataset.generated = next.generatedAt;
+      };
+
       void (async () => {
         const sources = [
           'https://cdn.jsdelivr.net/gh/EdwardXiao-bit/myblog@main/src/data/contributions.json',
@@ -334,7 +414,7 @@ weeks.forEach((week, index) => {
             try {
               const res = await fetch(url, { cache: 'no-store' });
               if (!res.ok) return null;
-              const json = await res.json();
+              const json = (await res.json()) as Latest;
               return Array.isArray(json?.weeks) && json.generatedAt ? json : null;
             } catch {
               return null;
@@ -344,20 +424,11 @@ weeks.forEach((week, index) => {
 
         const builtAt = Date.parse(root.dataset.generated ?? '') || 0;
         const latest = fetched
-          .filter((item): item is NonNullable<typeof item> => Boolean(item))
+          .filter((item): item is Latest => Boolean(item))
           .sort((a, b) => Date.parse(b.generatedAt) - Date.parse(a.generatedAt))[0];
         if (!latest || Date.parse(latest.generatedAt) <= builtAt) return;
 
-        const byDate = new Map(latest.weeks.flat().map((d) => [d.date, d]));
-        for (const cell of root.querySelectorAll<HTMLElement>('.contrib-cell[data-date]')) {
-          const next = byDate.get(cell.dataset.date ?? '');
-          if (!next) continue;
-          cell.dataset.count = String(next.count);
-          cell.classList.forEach((name) => {
-            if (/^is-\d$/.test(name)) cell.classList.remove(name);
-          });
-          cell.classList.add(`is-${next.level}`);
-        }
+        render(latest);
       })();
     }
   }
