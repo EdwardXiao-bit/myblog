@@ -49,9 +49,11 @@ services:
       start_period: 20s
     logging:
       driver: json-file
+      # 公安备案的评估报告里承诺了「访问日志留存不少于 6 个月」，
+      # 30MB(10m×3) 覆盖不了半年，按 50m×12=600MB 留。
       options:
-        max-size: "10m"
-        max-file: "3"
+        max-size: "50m"
+        max-file: "12"
     networks: [web]
 
   caddy:
@@ -74,9 +76,10 @@ services:
         condition: service_healthy
     logging:
       driver: json-file
+      # 访问日志主要落在这里（Caddy 的 log 输出 stdout），同样按 600MB 留
       options:
-        max-size: "10m"
-        max-file: "3"
+        max-size: "50m"
+        max-file: "12"
     networks: [web]
 
 networks:
